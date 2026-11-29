@@ -14,11 +14,12 @@ public class KeyboardHookService : IDisposable
     private const int WM_KEYUP = 0x0101;             // Key released.
     private const int WM_SYSKEYUP = 0x0105;          // System key (Alt) released.
 
+    private const int LLKHF_EXTENDED = 0x01;
+
     private readonly LowLevelKeyboardProc _proc;
     private readonly IntPtr _hookId = IntPtr.Zero;
-    private readonly Dictionary<string, ShortcutMapping> _shortcuts = new();
     private readonly Dictionary<string, int> _currentInstanceIndex = new();
-    private readonly ModifierKeyState _modifierKeyState = new();
+    private readonly ShortcutKeyProcessor _processor;
 
     private CyclePopup? _activePopup;
 
@@ -26,8 +27,10 @@ public class KeyboardHookService : IDisposable
     /// Initializes a new instance of the KeyboardHookService class.
     /// Sets up the low-level keyboard hook for global hotkey capture.
     /// </summary>
-    public KeyboardHookService()
+    /// <param name="holdTrigger">Optional key that works like Meh/Hyper while held</param>
+    public KeyboardHookService(HoldTrigger holdTrigger = HoldTrigger.None)
     {
+        _processor = new ShortcutKeyProcessor(holdTrigger);
         _proc = HookCallback;
         _hookId = SetHook(_proc);
     }
@@ -36,11 +39,7 @@ public class KeyboardHookService : IDisposable
     /// Registers a new keyboard shortcut that will be monitored by the hook.
     /// </summary>
     /// <param name="mapping">The shortcut mapping configuration to register</param>
-    public void RegisterShortcut(ShortcutMapping mapping)
-    {
-        var key = mapping.Key.ToUpperInvariant();
-        _shortcuts[key] = mapping;
-    }
+    public void RegisterShortcut(ShortcutMapping mapping) => _processor.Register(mapping);
 
     /// <summary>
     /// Disposes the keyboard hook and releases resources.
@@ -60,54 +59,53 @@ public class KeyboardHookService : IDisposable
 
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0 && (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN))
+        var isKeyDown = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
+        var isKeyUp = wParam == WM_KEYUP || wParam == WM_SYSKEYUP;
+        if (nCode < 0 || !(isKeyDown || isKeyUp))
+            return CallNextHookEx(_hookId, nCode, wParam, lParam);
+
+        var info = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
+
+        // Our own replayed keys go straight to the app.
+        if (info.dwExtraInfo == KeyInjector.Marker)
+            return CallNextHookEx(_hookId, nCode, wParam, lParam);
+
+        var decision = _processor.Process((Keys)info.vkCode, isKeyDown, (info.flags & LLKHF_EXTENDED) != 0);
+
+        if (decision.Shortcut is { } mapping)
         {
-            var vkCode = Marshal.ReadInt32(lParam);
-            var key = ((Keys)vkCode).ToString().ToUpperInvariant();
-
-            // Update modifier key state
-            _modifierKeyState.HandleKeyDown(key);
-
-            // Check for shortcut activation
-            if (_shortcuts.TryGetValue(key, out var mapping))
-            {
-                if (mapping.UseMeh && _modifierKeyState.IsMehPressed)
-                {
-                    Task.Run(() => HandleShortcut(mapping, key, false));
-                    return (IntPtr)1; // Suppress the key
-                }
-                else if (mapping.UseHyperForReverse && _modifierKeyState.IsHyperPressed)
-                {
-                    Task.Run(() => HandleShortcut(mapping, key, true));
-                    return (IntPtr)1; // Suppress the key
-                }
-            }
-        }
-        else if (nCode >= 0 && (wParam == WM_KEYUP || wParam == WM_SYSKEYUP))
-        {
-            var vkCode = Marshal.ReadInt32(lParam);
-            var key = ((Keys)vkCode).ToString().ToUpperInvariant();
-
-            // Update modifier key state
-            _modifierKeyState.HandleKeyUp(key);
-
-            // Dismiss popup when all modifiers are released
-            if (!_modifierKeyState.AnyModifierPressed && _activePopup != null)
-            {
-                var popup = _activePopup;
-                _activePopup = null;
-                Task.Run(() =>
-                {
-                    try
-                    {
-                        popup.DismissPopup();
-                    }
-                    catch { }
-                });
-            }
+            var reverse = decision.Reverse;
+            Task.Run(() => HandleShortcut(mapping, mapping.Key.ToUpperInvariant(), reverse));
         }
 
-        return CallNextHookEx(_hookId, nCode, wParam, lParam);
+        if (decision.Inject is { Count: > 0 } inject)
+            KeyInjector.SendAsync(inject);
+
+        if (decision.DismissPopup && _activePopup != null)
+        {
+            var popup = _activePopup;
+            _activePopup = null;
+            Task.Run(() =>
+            {
+                try
+                {
+                    popup.DismissPopup();
+                }
+                catch { }
+            });
+        }
+
+        return decision.Suppress ? (IntPtr)1 : CallNextHookEx(_hookId, nCode, wParam, lParam);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KBDLLHOOKSTRUCT
+    {
+        public uint vkCode;
+        public uint scanCode;
+        public uint flags;
+        public uint time;
+        public IntPtr dwExtraInfo;
     }
 
     /// <summary>
@@ -388,197 +386,4 @@ public class KeyboardHookService : IDisposable
     /// </summary>
     private const uint FLASHW_TRAY = 0x00000002;        // Flash the window's title bar.
     private const uint FLASHW_TIMERNOFG = 0x0000000C;   // Flash continuously until the window comes to the foreground.
-
-    private enum Keys
-    {
-        None = 0,
-        LButton = 1,
-        RButton = 2,
-        Cancel = 3,
-        MButton = 4,
-        XButton1 = 5,
-        XButton2 = 6,
-        Back = 8,
-        Tab = 9,
-        LineFeed = 10,
-        Clear = 12,
-        Return = 13,
-        Enter = 13,
-        ShiftKey = 16,
-        ControlKey = 17,
-        Menu = 18,
-        Pause = 19,
-        Capital = 20,
-        CapsLock = 20,
-        KanaMode = 21,
-        HanguelMode = 21,
-        HangulMode = 21,
-        JunjaMode = 23,
-        FinalMode = 24,
-        HanjaMode = 25,
-        KanjiMode = 25,
-        Escape = 27,
-        IMEConvert = 28,
-        IMENonconvert = 29,
-        IMEAccept = 30,
-        IMEAceept = 30,
-        IMEModeChange = 31,
-        Space = 32,
-        Prior = 33,
-        PageUp = 33,
-        Next = 34,
-        PageDown = 34,
-        End = 35,
-        Home = 36,
-        Left = 37,
-        Up = 38,
-        Right = 39,
-        Down = 40,
-        Select = 41,
-        Print = 42,
-        Execute = 43,
-        Snapshot = 44,
-        PrintScreen = 44,
-        Insert = 45,
-        Delete = 46,
-        Help = 47,
-        D0 = 48,
-        D1 = 49,
-        D2 = 50,
-        D3 = 51,
-        D4 = 52,
-        D5 = 53,
-        D6 = 54,
-        D7 = 55,
-        D8 = 56,
-        D9 = 57,
-        A = 65,
-        B = 66,
-        C = 67,
-        D = 68,
-        E = 69,
-        F = 70,
-        G = 71,
-        H = 72,
-        I = 73,
-        J = 74,
-        K = 75,
-        L = 76,
-        M = 77,
-        N = 78,
-        O = 79,
-        P = 80,
-        Q = 81,
-        R = 82,
-        S = 83,
-        T = 84,
-        U = 85,
-        V = 86,
-        W = 87,
-        X = 88,
-        Y = 89,
-        Z = 90,
-        LWin = 91,
-        RWin = 92,
-        Apps = 93,
-        Sleep = 95,
-        NumPad0 = 96,
-        NumPad1 = 97,
-        NumPad2 = 98,
-        NumPad3 = 99,
-        NumPad4 = 100,
-        NumPad5 = 101,
-        NumPad6 = 102,
-        NumPad7 = 103,
-        NumPad8 = 104,
-        NumPad9 = 105,
-        Multiply = 106,
-        Add = 107,
-        Separator = 108,
-        Subtract = 109,
-        Decimal = 110,
-        Divide = 111,
-        F1 = 112,
-        F2 = 113,
-        F3 = 114,
-        F4 = 115,
-        F5 = 116,
-        F6 = 117,
-        F7 = 118,
-        F8 = 119,
-        F9 = 120,
-        F10 = 121,
-        F11 = 122,
-        F12 = 123,
-        F13 = 124,
-        F14 = 125,
-        F15 = 126,
-        F16 = 127,
-        F17 = 128,
-        F18 = 129,
-        F19 = 130,
-        F20 = 131,
-        F21 = 132,
-        F22 = 133,
-        F23 = 134,
-        F24 = 135,
-        NumLock = 144,
-        Scroll = 145,
-        LShiftKey = 160,
-        RShiftKey = 161,
-        LControlKey = 162,
-        RControlKey = 163,
-        LMenu = 164,
-        RMenu = 165,
-        BrowserBack = 166,
-        BrowserForward = 167,
-        BrowserRefresh = 168,
-        BrowserStop = 169,
-        BrowserSearch = 170,
-        BrowserFavorites = 171,
-        BrowserHome = 172,
-        VolumeMute = 173,
-        VolumeDown = 174,
-        VolumeUp = 175,
-        MediaNextTrack = 176,
-        MediaPreviousTrack = 177,
-        MediaStop = 178,
-        MediaPlayPause = 179,
-        LaunchMail = 180,
-        SelectMedia = 181,
-        LaunchApplication1 = 182,
-        LaunchApplication2 = 183,
-        OemSemicolon = 186,
-        Oem1 = 186,
-        Oemplus = 187,
-        Oemcomma = 188,
-        OemMinus = 189,
-        OemPeriod = 190,
-        OemQuestion = 191,
-        Oem2 = 191,
-        Oemtilde = 192,
-        Oem3 = 192,
-        OemOpenBrackets = 219,
-        Oem4 = 219,
-        OemPipe = 220,
-        Oem5 = 220,
-        OemCloseBrackets = 221,
-        Oem6 = 221,
-        OemQuotes = 222,
-        Oem7 = 222,
-        Oem8 = 223,
-        OemBackslash = 226,
-        Oem102 = 226,
-        ProcessKey = 229,
-        Packet = 231,
-        Attn = 246,
-        Crsel = 247,
-        Exsel = 248,
-        EraseEof = 249,
-        Play = 250,
-        Zoom = 251,
-        NoName = 252,
-        Pa1 = 253,
-        OemClear = 254
-    }
 }

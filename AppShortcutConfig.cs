@@ -6,9 +6,30 @@ namespace ShortCutTool;
 public class AppShortcutConfig
 {
     /// <summary>
+    /// Gets or sets an extra key that can be held instead of Meh/Hyper. Meh and Hyper always work.
+    /// </summary>
+    public HoldTrigger HoldTrigger { get; set; } = HoldTrigger.None;
+
+    /// <summary>
     /// Gets or sets the list of shortcut mappings.
     /// </summary>
     public List<ShortcutMapping> Shortcuts { get; set; } = new();
+}
+
+/// <summary>
+/// A key that acts as a modifier while held: hold it and press a shortcut key to go forward,
+/// add Shift to go backward. Tapped on its own it still does its normal job.
+/// </summary>
+public enum HoldTrigger
+{
+    /// <summary>Only Meh / Hyper trigger shortcuts.</summary>
+    None,
+
+    /// <summary>Hold Escape. A tap still sends Escape, on release.</summary>
+    Escape,
+
+    /// <summary>Hold Caps Lock. A tap still toggles Caps Lock, on release.</summary>
+    CapsLock
 }
 
 /// <summary>

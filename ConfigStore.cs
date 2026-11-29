@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ShortCutTool;
 
@@ -7,8 +8,21 @@ namespace ShortCutTool;
 /// </summary>
 public static class ConfigStore
 {
-    private static readonly JsonSerializerOptions ReadOptions = new() { PropertyNameCaseInsensitive = true };
-    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
+    // Enums are stored by name ("HoldTrigger": "Escape") so the file stays hand-editable.
+    private static readonly JsonSerializerOptions ReadOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
+    };
+    private static readonly JsonSerializerOptions WriteOptions = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
+    };
+
+    internal static AppShortcutConfig? Deserialize(string json) => JsonSerializer.Deserialize<AppShortcutConfig>(json, ReadOptions);
+
+    internal static string Serialize(AppShortcutConfig config) => JsonSerializer.Serialize(config, WriteOptions);
 
     /// <summary>
     /// Ensures a configuration file exists, migrating one from next to the executable
@@ -41,8 +55,7 @@ public static class ConfigStore
     /// </summary>
     public static AppShortcutConfig? Load()
     {
-        var json = File.ReadAllText(AppPaths.ConfigFile);
-        return JsonSerializer.Deserialize<AppShortcutConfig>(json, ReadOptions);
+        return Deserialize(File.ReadAllText(AppPaths.ConfigFile));
     }
 
     /// <summary>
@@ -53,7 +66,7 @@ public static class ConfigStore
     {
         Directory.CreateDirectory(AppPaths.ConfigDirectory);
         var tempFile = AppPaths.ConfigFile + ".tmp";
-        File.WriteAllText(tempFile, JsonSerializer.Serialize(config, WriteOptions));
+        File.WriteAllText(tempFile, Serialize(config));
         File.Move(tempFile, AppPaths.ConfigFile, overwrite: true);
     }
 }

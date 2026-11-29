@@ -1,12 +1,13 @@
 # ShortCutTool
 
-A Windows keyboard shortcut manager that uses **Meh** (Ctrl+Alt+Shift) and **Hyper** (Ctrl+Alt+Shift+Win) key combinations to launch and cycle through application windows.
+A Windows keyboard shortcut manager that uses **Meh** (Ctrl+Alt+Shift) and **Hyper** (Ctrl+Alt+Shift+Win) key combinations, or a held **Escape** or **Caps Lock** key, to launch and cycle through application windows.
 
 ## Features
 
 ✨ **Launch or cycle applications** with a single keyboard shortcut  
 🔄 **Cycle through multiple windows** of the same application (e.g., multiple VS Code windows)  
 ⬅️ **Reverse cycling** using Hyper key combination  
+⎋ **No Meh key needed** - optionally hold Escape or Caps Lock instead  
 📋 **Visual popup** shows window list while cycling (appears near system tray)  
 🎯 **Stays visible** until you release the modifier keys  
 ⚡ **Lightweight** - runs in system tray with minimal resource usage  
@@ -18,6 +19,22 @@ A Windows keyboard shortcut manager that uses **Meh** (Ctrl+Alt+Shift) and **Hyp
 - **Hyper** = `Ctrl + Alt + Shift + Win` (reverse cycling)
 
 These combinations are rarely used by other applications, making them perfect for global shortcuts!
+
+### No Meh key? Hold Escape or Caps Lock instead
+
+Keyboards without a dedicated Meh key can use a held key as the modifier. In the Shortcut Manager, set **Also trigger with** to **Escape (hold)** or **Caps Lock (hold)**, then click **Save & Restart**:
+
+| Action | Keys |
+|---|---|
+| Launch / bring forward / cycle | hold **Esc** (or **Caps Lock**) and press the shortcut key |
+| Cycle backward | hold **Esc** (or **Caps Lock**) + **Shift** and press the shortcut key |
+| Normal Escape / Caps Lock | tap it on its own, as usual |
+
+Meh and Hyper keep working alongside it. Things to know:
+
+- A tap of the held key is sent when you **release** it, so Escape (or the Caps Lock toggle) happens a fraction of a second later than usual. Holding it down no longer auto-repeats.
+- Holding it with a key that isn't one of your shortcuts (or with Ctrl, Alt or Win) sends it straight through, so combinations in other apps still work.
+- As with Meh, shortcuts don't fire while an app running as administrator has focus, unless ShortCutTool also runs as administrator.
 
 ## Quick Start
 
@@ -81,6 +98,7 @@ Edit `shortcuts.json` to customize your shortcuts:
 
 ```json
 {
+  "holdTrigger": "Escape",
   "shortcuts": [
     {
       "key": "C",
@@ -95,9 +113,10 @@ Edit `shortcuts.json` to customize your shortcuts:
 
 ### Configuration Options
 
-- **key**: The letter key to press (with Meh/Hyper)
-- **useMeh**: Enable Meh (Ctrl+Alt+Shift) combination
-- **useHyperForReverse**: Enable Hyper (Ctrl+Alt+Shift+Win) for reverse cycling
+- **holdTrigger** (optional): `None` (default), `Escape` or `CapsLock`. A key that works like Meh/Hyper while held (see [above](#no-meh-key-hold-escape-or-caps-lock-instead))
+- **key**: The letter or digit key to press (A-Z, 0-9)
+- **useMeh**: Forward shortcut: Meh + key, or held trigger + key (shown as **Forward** in the Shortcut Manager)
+- **useHyperForReverse**: Reverse cycling: Hyper + key, or held trigger + Shift + key (shown as **Reverse**)
 - **applicationPath**: Full path to the executable (supports environment variables like `%USERNAME%`)
 - **workingDirectory**: Optional starting directory for the application
 
@@ -139,7 +158,7 @@ Press `Meh+N` → Notepad launches or comes to foreground
 4. Press `Hyper+C` → Cycles backward through windows
 
 ### Visual Feedback
-While holding the Meh/Hyper keys and cycling, a popup appears near your system tray showing:
+While holding the Meh/Hyper keys (or the held Escape / Caps Lock) and cycling, a popup appears near your system tray showing:
 - List of all windows
 - Current selected window (highlighted)
 - Popup disappears when you release the keys

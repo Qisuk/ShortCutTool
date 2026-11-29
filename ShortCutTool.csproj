@@ -13,7 +13,7 @@
     <Copyright>Copyright © 2026 Chris Moir</Copyright>
     <!-- Single source of truth for the version. AssemblyVersion and FileVersion are derived
          from it, and the release workflow refuses to publish a tag that doesn't match. -->
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Description>Keyboard shortcut manager with Meh/Hyper key support for launching and cycling through application windows</Description>
     <Authors>Chris Moir</Authors>
     <RepositoryUrl>https://github.com/Qisuk/ShortCutTool</RepositoryUrl>
@@ -27,6 +27,7 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include=".github\workflows\*.yml" />
+    <InternalsVisibleTo Include="ShortCutTool.Tests" />
   </ItemGroup>
 
   <!-- The test project lives under this folder; keep its sources out of the app build. -->

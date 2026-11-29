@@ -89,19 +89,19 @@ class Program
 
         StartupRegistration.RefreshPathIfEnabled();
 
-        using var hookService = new KeyboardHookService();
+        using var hookService = new KeyboardHookService(config!.HoldTrigger);
 
         // Register expanded copies so the saved configuration keeps its environment
         // variables (e.g. %USERNAME%) and stays portable between machines.
-        foreach (var shortcut in config!.Shortcuts)
+        foreach (var shortcut in config.Shortcuts)
         {
             hookService.RegisterShortcut(ExpandPaths(shortcut));
         }
 
-        Log.Info($"Registered {config.Shortcuts.Count} shortcut(s)");
+        Log.Info($"Registered {config.Shortcuts.Count} shortcut(s); hold trigger: {config.HoldTrigger}");
 
         var openManagerOnStart = isFirstRun || config.Shortcuts.Count == 0;
-        var trayApp = new TrayApplicationContext(config.Shortcuts, openManagerOnStart);
+        var trayApp = new TrayApplicationContext(config, openManagerOnStart);
         Application.Run(trayApp);
 
         Log.Info("Exiting");

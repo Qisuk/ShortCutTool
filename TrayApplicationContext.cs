@@ -13,16 +13,20 @@ namespace ShortCutTool;
 public class TrayApplicationContext : ApplicationContext
 {
     private readonly NotifyIcon _trayIcon;
+    private readonly AppShortcutConfig _config;
     private readonly List<ShortcutMapping> _shortcuts;
+    private readonly HoldTrigger _activeHoldTrigger; // what the hook was started with; edits apply after restart
 
     /// <summary>
     /// Initializes a new instance of the TrayApplicationContext class.
     /// </summary>
-    /// <param name="shortcuts">The list of configured shortcuts to display</param>
+    /// <param name="config">The configuration to display and edit (saved by Save &amp; Restart)</param>
     /// <param name="openManagerOnStart">Open the Shortcut Manager once the message loop starts (first run / nothing configured)</param>
-    public TrayApplicationContext(List<ShortcutMapping> shortcuts, bool openManagerOnStart = false)
+    public TrayApplicationContext(AppShortcutConfig config, bool openManagerOnStart = false)
     {
-        _shortcuts = shortcuts;
+        _config = config;
+        _shortcuts = config.Shortcuts;
+        _activeHoldTrigger = config.HoldTrigger;
 
         _trayIcon = new NotifyIcon
         {
@@ -181,45 +185,91 @@ public class TrayApplicationContext : ApplicationContext
 
     private void OnAbout(object? sender, EventArgs e)
     {
-        var version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
-        var versionString = $"{version?.Major}.{version?.Minor}.{version?.Build}";
+        var assembly = System.Reflection.Assembly.GetExecutingAssembly();
 
-        var aboutMessage = new StringBuilder();
-        aboutMessage.AppendLine("ShortCut Tool");
-        aboutMessage.AppendLine($"Version {versionString}");
-        aboutMessage.AppendLine();
-        aboutMessage.AppendLine("A keyboard shortcut manager using Meh and Hyper keys");
-        aboutMessage.AppendLine("to launch and cycle through application windows.");
-        aboutMessage.AppendLine();
-        aboutMessage.AppendLine("Meh = Ctrl+Alt+Shift");
-        aboutMessage.AppendLine("Hyper = Ctrl+Alt+Shift+Win");
-        aboutMessage.AppendLine();
-        var copyright = System.Reflection.Assembly.GetExecutingAssembly()
+        // "1.2.0+<commit>" -> "1.2.0"; keeps pre-release suffixes such as "1.3.0-beta.1"
+        var version = assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
+            .FirstOrDefault()?.InformationalVersion.Split('+')[0]
+            ?? assembly.GetName().Version?.ToString(3)
+            ?? "unknown";
+
+        var copyright = assembly
             .GetCustomAttributes(typeof(System.Reflection.AssemblyCopyrightAttribute), false)
             .OfType<System.Reflection.AssemblyCopyrightAttribute>()
             .FirstOrDefault()?.Copyright;
-        aboutMessage.AppendLine(copyright ?? "Copyright © 2026 Chris Moir");
-        aboutMessage.AppendLine();
-        aboutMessage.AppendLine("https://github.com/Qisuk/ShortCutTool");
 
         MessageBox.Show(
-            aboutMessage.ToString(),
+            BuildAboutText(version, copyright, _activeHoldTrigger, _shortcuts.Count, AppPaths.ConfigFile),
             "About ShortCut Tool",
             MessageBoxButtons.OK,
             MessageBoxIcon.Information);
     }
 
+    /// <summary>
+    /// Text for the About box. Describes the hold trigger the running hook is using, which may
+    /// differ from an unsaved choice in the Shortcut Manager.
+    /// </summary>
+    internal static string BuildAboutText(string version, string? copyright, HoldTrigger activeHoldTrigger, int shortcutCount, string configFile)
+    {
+        var held = activeHoldTrigger switch
+        {
+            HoldTrigger.Escape => "Escape",
+            HoldTrigger.CapsLock => "Caps Lock",
+            _ => null
+        };
+
+        var text = new StringBuilder();
+        text.AppendLine("ShortCut Tool");
+        text.AppendLine($"Version {version}");
+        text.AppendLine();
+        text.AppendLine("Launch applications and cycle through their windows");
+        text.AppendLine("with keyboard shortcuts.");
+        text.AppendLine();
+        text.AppendLine("Forward:  Meh (Ctrl+Alt+Shift) + key");
+        text.AppendLine("Reverse:  Hyper (Ctrl+Alt+Shift+Win) + key");
+        text.AppendLine(held != null
+            ? $"Held key: {held} + key, {held} + Shift + key to reverse"
+            : "Held key: off (Escape or Caps Lock can be turned on in Show Shortcuts...)");
+        text.AppendLine();
+        text.AppendLine($"{shortcutCount} shortcut{(shortcutCount == 1 ? "" : "s")} active");
+        text.AppendLine($"Settings: {configFile}");
+        text.AppendLine();
+        text.AppendLine(copyright ?? "Copyright © 2026 Chris Moir");
+        text.AppendLine("MIT License");
+        text.AppendLine("https://github.com/Qisuk/ShortCutTool");
+        return text.ToString();
+    }
+
     private void ShowShortcutInformation()
     {
-        using var form = new Form
+        using var form = CreateShortcutManagerForm();
+        form.ShowDialog();
+    }
+
+    /// <summary>
+    /// Builds the Shortcut Manager window. Sizes are written for 96 DPI and scaled to the
+    /// display by <see cref="AutoScaleMode.Dpi"/>; buttons size themselves to their text.
+    /// </summary>
+    internal Form CreateShortcutManagerForm()
+    {
+        var uiFont = new Font("Segoe UI", 9F, FontStyle.Regular);
+
+        var form = new Form
         {
             Text = "Shortcut Manager",
             Size = new Size(900, 600),
+            MinimumSize = new Size(640, 400),
             StartPosition = FormStartPosition.CenterScreen,
             MinimizeBox = false,
             MaximizeBox = true,
-            FormBorderStyle = FormBorderStyle.Sizable
+            FormBorderStyle = FormBorderStyle.Sizable,
+            Font = uiFont
         };
+        form.SuspendLayout();
+        form.AutoScaleDimensions = new SizeF(96F, 96F);
+        form.AutoScaleMode = AutoScaleMode.Dpi;
 
         // Create DataGridView for shortcuts
         var dataGridView = new DataGridView
@@ -234,8 +284,8 @@ public class TrayApplicationContext : ApplicationContext
             RowHeadersVisible = false,
             BackgroundColor = Color.White,
             BorderStyle = BorderStyle.None,
-            Font = new Font("Segoe UI", 9F, FontStyle.Regular),
-            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+            ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize
         };
 
         // Define columns
@@ -264,18 +314,18 @@ public class TrayApplicationContext : ApplicationContext
 
         dataGridView.Columns.Add(new DataGridViewCheckBoxColumn
         {
-            HeaderText = "Meh",
+            HeaderText = "Forward",
+            ToolTipText = "Meh + key, or held trigger + key",
             DataPropertyName = "UseMeh",
-            Width = 50,
-            AutoSizeMode = DataGridViewAutoSizeColumnMode.None
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.ColumnHeader
         });
 
         dataGridView.Columns.Add(new DataGridViewCheckBoxColumn
         {
-            HeaderText = "Hyper Reverse",
+            HeaderText = "Reverse",
+            ToolTipText = "Hyper + key, or held trigger + Shift + key",
             DataPropertyName = "UseHyperForReverse",
-            Width = 100,
-            AutoSizeMode = DataGridViewAutoSizeColumnMode.None
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.ColumnHeader
         });
 
         // Bind data
@@ -284,75 +334,95 @@ public class TrayApplicationContext : ApplicationContext
         );
         dataGridView.DataSource = bindingList;
 
-        // Info panel at top
-        var infoPanel = new Panel
+        // Info and trigger setting at top
+        var infoPanel = new FlowLayoutPanel
         {
             Dock = DockStyle.Top,
-            Height = 60,
-            Padding = new Padding(12),
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            Padding = new Padding(12, 8, 12, 8),
             BackColor = Color.FromArgb(240, 240, 240)
         };
 
         var infoLabel = new Label
         {
-            Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI", 9F, FontStyle.Regular),
-            Text = "Active Shortcuts\n" +
-                   "Meh = Ctrl+Alt+Shift  |  Hyper = Ctrl+Alt+Shift+Win  |  Double-click tray icon or right-click → Show Shortcuts"
+            AutoSize = true,
+            UseMnemonic = false, // show "&" literally
+            Name = "infoLabel",
+            Margin = new Padding(0, 0, 0, 6),
+            Text = DescribeTriggers(_config.HoldTrigger)
         };
-        infoPanel.Controls.Add(infoLabel);
 
-        // Button panel at bottom
-        var buttonPanel = new Panel
+        var triggerRow = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
+            Margin = Padding.Empty
+        };
+        var triggerLabel = new Label
+        {
+            Text = "Also trigger with:",
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 6, 6, 0)
+        };
+        var triggerCombo = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 260,
+            Name = "triggerCombo"
+        };
+        triggerCombo.Items.AddRange(new object[] { "Meh / Hyper only", "Escape (hold)", "Caps Lock (hold)" });
+        triggerCombo.SelectedIndex = (int)_config.HoldTrigger;
+        triggerCombo.SelectedIndexChanged += (s, e) =>
+        {
+            _config.HoldTrigger = (HoldTrigger)triggerCombo.SelectedIndex;
+            infoLabel.Text = DescribeTriggers(_config.HoldTrigger);
+        };
+        triggerRow.Controls.Add(triggerLabel);
+        triggerRow.Controls.Add(triggerCombo);
+
+        infoPanel.Controls.Add(infoLabel);
+        infoPanel.Controls.Add(triggerRow);
+
+        // One row of buttons at the bottom, sized to their text so none can end up off-screen.
+        var buttonPanel = new FlowLayoutPanel
         {
             Dock = DockStyle.Bottom,
-            Height = 60,
-            Padding = new Padding(12)
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = true,
+            Padding = new Padding(9, 8, 9, 8),
+            Name = "buttonPanel"
         };
 
-        var addButton = new Button
+        Button MakeButton(string text, bool enabled = true) => new()
         {
-            Text = "Add Shortcut",
-            Size = new Size(120, 35),
-            Location = new Point(12, 12),
-            Font = new Font("Segoe UI", 9F, FontStyle.Regular)
+            Text = text,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowOnly,
+            MinimumSize = new Size(90, 32),
+            Padding = new Padding(8, 2, 8, 2),
+            Enabled = enabled
         };
+
+        var addButton = MakeButton("Add Shortcut");
         addButton.Click += (s, e) => AddShortcut(form, bindingList);
 
-        var editButton = new Button
-        {
-            Text = "Edit",
-            Size = new Size(100, 35),
-            Location = new Point(140, 12),
-            Font = new Font("Segoe UI", 9F, FontStyle.Regular),
-            Enabled = false
-        };
+        var editButton = MakeButton("Edit", enabled: false);
         editButton.Click += (s, e) => EditShortcut(dataGridView, bindingList);
 
-        var removeButton = new Button
-        {
-            Text = "Remove",
-            Size = new Size(100, 35),
-            Location = new Point(248, 12),
-            Font = new Font("Segoe UI", 9F, FontStyle.Regular),
-            Enabled = false
-        };
+        var removeButton = MakeButton("Remove", enabled: false);
         removeButton.Click += (s, e) => RemoveShortcut(dataGridView, bindingList);
 
-        var saveButton = new Button
-        {
-            Text = "Save & Restart",
-            Size = new Size(120, 35),
-            Font = new Font("Segoe UI", 9F, FontStyle.Regular)
-        };
+        var saveButton = MakeButton("Save && Restart");
+        saveButton.Margin = new Padding(24, 3, 3, 3); // small gap separates it from the list actions
         saveButton.Click += (s, e) => SaveAndRestart(bindingList);
 
-        var closeButton = new Button
-        {
-            Text = "Close",
-            Size = new Size(100, 35),
-            Font = new Font("Segoe UI", 9F, FontStyle.Regular)
-        };
+        var closeButton = MakeButton("Close");
         closeButton.Click += (s, e) => form.Close();
 
         dataGridView.SelectionChanged += (s, e) =>
@@ -370,28 +440,36 @@ public class TrayApplicationContext : ApplicationContext
             }
         };
 
-        // Create a flow layout panel for right-aligned buttons
-        var rightButtonPanel = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Right,
-            Width = 240,
-            Padding = new Padding(0),
-            WrapContents = false,
-            AutoScroll = false
-        };
-        rightButtonPanel.Controls.Add(saveButton);
-        rightButtonPanel.Controls.Add(closeButton);
-
-        buttonPanel.Controls.Add(addButton);
-        buttonPanel.Controls.Add(editButton);
-        buttonPanel.Controls.Add(removeButton);
-        buttonPanel.Controls.Add(rightButtonPanel);
+        buttonPanel.Controls.AddRange(new Control[] { addButton, editButton, removeButton, saveButton, closeButton });
 
         form.Controls.Add(dataGridView);
         form.Controls.Add(infoPanel);
         form.Controls.Add(buttonPanel);
+        form.AcceptButton = null;
+        form.CancelButton = closeButton;
 
-        form.ShowDialog();
+        form.ResumeLayout(false);
+        form.PerformLayout();
+        return form;
+    }
+
+    /// <summary>
+    /// Explains which keys trigger shortcuts, for the Shortcut Manager header.
+    /// </summary>
+    internal static string DescribeTriggers(HoldTrigger holdTrigger)
+    {
+        var text = "Forward: Meh (Ctrl+Alt+Shift) + key     Reverse: Hyper (Ctrl+Alt+Shift+Win) + key";
+        var held = holdTrigger switch
+        {
+            HoldTrigger.Escape => "Escape",
+            HoldTrigger.CapsLock => "Caps Lock",
+            _ => null
+        };
+        if (held != null)
+        {
+            text += $"\nOr hold {held}: {held} + key forward, {held} + Shift + key reverse. Tapped alone, {held} works as normal.";
+        }
+        return text + "\nChanges take effect after Save & Restart.";
     }
 
     private void AddShortcut(Form parentForm, BindingList<ShortcutDisplayModel> bindingList)
@@ -427,6 +505,10 @@ public class TrayApplicationContext : ApplicationContext
             MaximizeBox = false,
             Font = new Font("Segoe UI", 8.25F, FontStyle.Regular)
         };
+        // Positions below are in 96-DPI pixels; scale them to the display like the manager window.
+        dialog.SuspendLayout();
+        dialog.AutoScaleDimensions = new SizeF(96F, 96F);
+        dialog.AutoScaleMode = AutoScaleMode.Dpi;
 
         int yPos = 15;
         int labelWidth = 160;
@@ -561,9 +643,9 @@ public class TrayApplicationContext : ApplicationContext
         // Use Meh
         var mehCheckBox = new CheckBox 
         { 
-            Text = "Use Meh (Ctrl+Alt+Shift)", 
-            Location = new Point(fieldLeft, yPos), 
-            Width = 340,
+            Text = "Forward: Meh + key (or held trigger + key)",
+            Location = new Point(fieldLeft, yPos),
+            Width = 420,
             Height = controlHeight,
             Checked = existingShortcut?.UseMeh ?? true,
             Font = new Font("Segoe UI", 8.25F, FontStyle.Regular)
@@ -575,9 +657,9 @@ public class TrayApplicationContext : ApplicationContext
         // Use Hyper for Reverse
         var hyperCheckBox = new CheckBox 
         { 
-            Text = "Use Hyper for Reverse (Ctrl+Alt+Shift+Win)", 
-            Location = new Point(fieldLeft, yPos), 
-            Width = 340,
+            Text = "Reverse: Hyper + key (or held trigger + Shift + key)",
+            Location = new Point(fieldLeft, yPos),
+            Width = 420,
             Height = controlHeight,
             Checked = existingShortcut?.UseHyperForReverse ?? true,
             Font = new Font("Segoe UI", 8.25F, FontStyle.Regular)
@@ -608,6 +690,7 @@ public class TrayApplicationContext : ApplicationContext
         dialog.Controls.Add(cancelButton);
         dialog.AcceptButton = okButton;
         dialog.CancelButton = cancelButton;
+        dialog.ResumeLayout(false);
 
         if (dialog.ShowDialog() == DialogResult.OK)
         {
@@ -716,8 +799,8 @@ public class TrayApplicationContext : ApplicationContext
     {
         try
         {
-            ConfigStore.Save(new AppShortcutConfig { Shortcuts = _shortcuts });
-            Log.Info($"Saved {_shortcuts.Count} shortcut(s) to {AppPaths.ConfigFile}");
+            ConfigStore.Save(_config);
+            Log.Info($"Saved {_shortcuts.Count} shortcut(s), hold trigger {_config.HoldTrigger}, to {AppPaths.ConfigFile}");
 
             var result = MessageBox.Show(
                 "Configuration saved. The application needs to restart to apply changes.\n\nRestart now?",

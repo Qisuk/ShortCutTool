@@ -8,10 +8,14 @@ namespace ShortCutTool;
 /// Displays available windows for an application with animated fade in/out effects.
 /// Positioned near the system tray and styled to be unobtrusive.
 /// </summary>
-public class CyclePopup : Form
+/// <remarks>
+/// Create and use it only on the UI thread (see <see cref="CyclePopupController"/>).
+/// </remarks>
+public class CyclePopup : Form, ICyclePopup
 {
     private readonly List<string> _windowTitles;
     private int _selectedIndex;
+    private bool _dismissing;
 
     /// <summary>
     /// Animation timing constants.
@@ -180,6 +184,16 @@ public class CyclePopup : Form
         FadeIn();
     }
 
+    /// <summary>
+    /// Gets a value indicating whether the popup is still showing and not fading out.
+    /// </summary>
+    public bool IsAlive => !_dismissing && !IsDisposed;
+
+    /// <summary>
+    /// Gets the number of windows listed.
+    /// </summary>
+    public int WindowCount => _windowTitles.Count;
+
     private async void FadeIn()
     {
         var increment = 1.0 / ANIMATION_STEPS;
@@ -187,6 +201,10 @@ public class CyclePopup : Form
 
         for (int i = 0; i < ANIMATION_STEPS; i++)
         {
+            // Stop if a dismissal started mid-fade; FadeOut takes over from the current opacity.
+            if (_dismissing || IsDisposed)
+                return;
+
             _opacity += increment;
             Opacity = Math.Min(_opacity, MAX_OPACITY);
             await Task.Delay(delay);
@@ -200,10 +218,25 @@ public class CyclePopup : Form
 
         for (int i = 0; i < ANIMATION_STEPS; i++)
         {
+            if (IsDisposed)
+                return; // closed by CloseNow() while fading
+
             _opacity -= decrement;
             Opacity = Math.Max(_opacity, 0);
             await Task.Delay(delay);
         }
+
+        CloseNow();
+    }
+
+    /// <summary>
+    /// Closes the popup immediately, without fading.
+    /// </summary>
+    public void CloseNow()
+    {
+        _dismissing = true;
+        if (IsDisposed)
+            return;
 
         Close();
         Dispose();
@@ -217,6 +250,8 @@ public class CyclePopup : Form
     /// <param name="selectedIndex">Index of the window that is now selected</param>
     public void UpdateSelection(List<string> windowTitles, int selectedIndex)
     {
+        if (!IsAlive) return;
+
         if (InvokeRequired)
         {
             Invoke(new Action(() => UpdateSelection(windowTitles, selectedIndex)));
@@ -246,12 +281,15 @@ public class CyclePopup : Form
     /// </summary>
     public void DismissPopup()
     {
+        if (!IsAlive) return; // already fading out or closed
+
         if (InvokeRequired)
         {
             Invoke(new Action(DismissPopup));
             return;
         }
 
+        _dismissing = true;
         FadeOut();
     }
 

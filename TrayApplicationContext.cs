@@ -15,6 +15,7 @@ public class TrayApplicationContext : ApplicationContext
     private readonly NotifyIcon _trayIcon;
     private readonly AppShortcutConfig _config;
     private readonly List<ShortcutMapping> _shortcuts;
+    private readonly HoldTrigger _activeHoldTrigger; // what the hook was started with; edits apply after restart
 
     /// <summary>
     /// Initializes a new instance of the TrayApplicationContext class.
@@ -25,6 +26,7 @@ public class TrayApplicationContext : ApplicationContext
     {
         _config = config;
         _shortcuts = config.Shortcuts;
+        _activeHoldTrigger = config.HoldTrigger;
 
         _trayIcon = new NotifyIcon
         {
@@ -183,32 +185,61 @@ public class TrayApplicationContext : ApplicationContext
 
     private void OnAbout(object? sender, EventArgs e)
     {
-        var version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
-        var versionString = $"{version?.Major}.{version?.Minor}.{version?.Build}";
+        var assembly = System.Reflection.Assembly.GetExecutingAssembly();
 
-        var aboutMessage = new StringBuilder();
-        aboutMessage.AppendLine("ShortCut Tool");
-        aboutMessage.AppendLine($"Version {versionString}");
-        aboutMessage.AppendLine();
-        aboutMessage.AppendLine("A keyboard shortcut manager using Meh and Hyper keys");
-        aboutMessage.AppendLine("to launch and cycle through application windows.");
-        aboutMessage.AppendLine();
-        aboutMessage.AppendLine("Meh = Ctrl+Alt+Shift");
-        aboutMessage.AppendLine("Hyper = Ctrl+Alt+Shift+Win");
-        aboutMessage.AppendLine();
-        var copyright = System.Reflection.Assembly.GetExecutingAssembly()
+        // "1.2.0+<commit>" -> "1.2.0"; keeps pre-release suffixes such as "1.3.0-beta.1"
+        var version = assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
+            .FirstOrDefault()?.InformationalVersion.Split('+')[0]
+            ?? assembly.GetName().Version?.ToString(3)
+            ?? "unknown";
+
+        var copyright = assembly
             .GetCustomAttributes(typeof(System.Reflection.AssemblyCopyrightAttribute), false)
             .OfType<System.Reflection.AssemblyCopyrightAttribute>()
             .FirstOrDefault()?.Copyright;
-        aboutMessage.AppendLine(copyright ?? "Copyright © 2026 Chris Moir");
-        aboutMessage.AppendLine();
-        aboutMessage.AppendLine("https://github.com/Qisuk/ShortCutTool");
 
         MessageBox.Show(
-            aboutMessage.ToString(),
+            BuildAboutText(version, copyright, _activeHoldTrigger, _shortcuts.Count, AppPaths.ConfigFile),
             "About ShortCut Tool",
             MessageBoxButtons.OK,
             MessageBoxIcon.Information);
+    }
+
+    /// <summary>
+    /// Text for the About box. Describes the hold trigger the running hook is using, which may
+    /// differ from an unsaved choice in the Shortcut Manager.
+    /// </summary>
+    internal static string BuildAboutText(string version, string? copyright, HoldTrigger activeHoldTrigger, int shortcutCount, string configFile)
+    {
+        var held = activeHoldTrigger switch
+        {
+            HoldTrigger.Escape => "Escape",
+            HoldTrigger.CapsLock => "Caps Lock",
+            _ => null
+        };
+
+        var text = new StringBuilder();
+        text.AppendLine("ShortCut Tool");
+        text.AppendLine($"Version {version}");
+        text.AppendLine();
+        text.AppendLine("Launch applications and cycle through their windows");
+        text.AppendLine("with keyboard shortcuts.");
+        text.AppendLine();
+        text.AppendLine("Forward:  Meh (Ctrl+Alt+Shift) + key");
+        text.AppendLine("Reverse:  Hyper (Ctrl+Alt+Shift+Win) + key");
+        text.AppendLine(held != null
+            ? $"Held key: {held} + key, {held} + Shift + key to reverse"
+            : "Held key: off (Escape or Caps Lock can be turned on in Show Shortcuts...)");
+        text.AppendLine();
+        text.AppendLine($"{shortcutCount} shortcut{(shortcutCount == 1 ? "" : "s")} active");
+        text.AppendLine($"Settings: {configFile}");
+        text.AppendLine();
+        text.AppendLine(copyright ?? "Copyright © 2026 Chris Moir");
+        text.AppendLine("MIT License");
+        text.AppendLine("https://github.com/Qisuk/ShortCutTool");
+        return text.ToString();
     }
 
     private void ShowShortcutInformation()

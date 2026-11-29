@@ -74,7 +74,7 @@ public class CyclePopup : Form
             Padding = new Padding(PANEL_PADDING),
             BackColor = BACKGROUND_COLOR
         };
-
+    
         _layout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,

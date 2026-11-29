@@ -40,7 +40,11 @@ Windows are matched by **process name** (the exe file name without `.exe`):
 
 Bringing a window forward uses `AttachThreadInput` plus `ShowWindow`/`SetForegroundWindow`, because Windows' foreground-lock rules otherwise make a background process's `SetForegroundWindow` call flash the taskbar instead of switching.
 
-`CyclePopup` appears near the system tray and stays until the modifier keys are released.
+`CyclePopup` appears near the system tray and stays until the modifier keys are released. It is a WinForms window, so it lives on the UI thread: the cycle step runs on a background task (serialised by a lock, since auto-repeat can queue several) and marshals the popup request to the UI thread through a hidden control owned by `KeyboardHookService`. `CyclePopupController` owns the single popup there:
+
+- each fired shortcut gets an increasing sequence number, and releasing the keys dismisses everything up to the latest one, so a request that arrives after the release is ignored instead of leaving a popup on screen;
+- a popup that is fading out or already closed is replaced, never reused;
+- if the number of windows changes mid-cycle, the list is rebuilt.
 
 ## Configuration safety (`ConfigValidator`)
 
@@ -53,4 +57,4 @@ Bringing a window forward uses `AttachThreadInput` plus `ShowWindow`/`SetForegro
 | `%LOCALAPPDATA%\Programs\ShortCutTool\` | Installer (app files) |
 | `%APPDATA%\ShortCutTool\shortcuts.json` | App (`ConfigStore`) |
 | `%LOCALAPPDATA%\ShortCutTool\logs\shortcuttool.log` (+ `.1.log`) | App (`Log`), rolls at 1 MB |
-| `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `ShortCutTool` | Tray toggle and installer task; removed on uninstall |
+| `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `ShortCutTool` | Tray toggle and installer task; removed on uninstall. At startup it is repointed at the running exe only if its target no longer exists, so a portable or dev copy doesn't take it over |

@@ -19,17 +19,26 @@ public class KeyboardHookService : IDisposable
     private readonly LowLevelKeyboardProc _proc;
     private readonly IntPtr _hookId = IntPtr.Zero;
     private readonly Dictionary<string, int> _currentInstanceIndex = new();
+    private readonly object _cycleLock = new();
     private readonly ShortcutKeyProcessor _processor;
 
-    private CyclePopup? _activePopup;
+    // The popup must live on the UI thread. The hook callback already runs there (low-level hooks
+    // are called on the installing thread); cycle tasks marshal to it through this hidden control.
+    private readonly Control _uiThread;
+    private readonly CyclePopupController _popups = new((titles, index) => new CyclePopup(titles, index));
+    private long _shortcutSequence; // UI thread only
 
     /// <summary>
     /// Initializes a new instance of the KeyboardHookService class.
     /// Sets up the low-level keyboard hook for global hotkey capture.
+    /// Must be created on the UI thread that runs the message loop.
     /// </summary>
     /// <param name="holdTrigger">Optional key that works like Meh/Hyper while held</param>
     public KeyboardHookService(HoldTrigger holdTrigger = HoldTrigger.None)
     {
+        _uiThread = new Control();
+        _ = _uiThread.Handle; // create the window now, on this thread
+
         _processor = new ShortcutKeyProcessor(holdTrigger);
         _proc = HookCallback;
         _hookId = SetHook(_proc);
@@ -48,6 +57,7 @@ public class KeyboardHookService : IDisposable
     public void Dispose()
     {
         UnhookWindowsHookEx(_hookId);
+        _uiThread.Dispose();
     }
 
     private IntPtr SetHook(LowLevelKeyboardProc proc)
@@ -75,24 +85,23 @@ public class KeyboardHookService : IDisposable
         if (decision.Shortcut is { } mapping)
         {
             var reverse = decision.Reverse;
-            Task.Run(() => HandleShortcut(mapping, mapping.Key.ToUpperInvariant(), reverse));
+            var sequence = ++_shortcutSequence;
+            Task.Run(() => HandleShortcut(mapping, mapping.Key.ToUpperInvariant(), reverse, sequence));
         }
 
         if (decision.Inject is { Count: > 0 } inject)
             KeyInjector.SendAsync(inject);
 
-        if (decision.DismissPopup && _activePopup != null)
+        if (decision.DismissPopup)
         {
-            var popup = _activePopup;
-            _activePopup = null;
-            Task.Run(() =>
+            try
             {
-                try
-                {
-                    popup.DismissPopup();
-                }
-                catch { }
-            });
+                _popups.Dismiss(_shortcutSequence);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Failed to dismiss cycle popup", ex);
+            }
         }
 
         return decision.Suppress ? (IntPtr)1 : CallNextHookEx(_hookId, nCode, wParam, lParam);
@@ -116,7 +125,17 @@ public class KeyboardHookService : IDisposable
     /// <param name="mapping">The shortcut mapping configuration</param>
     /// <param name="key">The key that was pressed (for tracking current instance)</param>
     /// <param name="reverse">Whether to cycle backward through instances</param>
-    private void HandleShortcut(ShortcutMapping mapping, string key, bool reverse)
+    /// <param name="sequence">Order of this press, so a late popup request can be ignored</param>
+    private void HandleShortcut(ShortcutMapping mapping, string key, bool reverse, long sequence)
+    {
+        // One cycle step at a time: auto-repeat can queue several, and they share the index.
+        lock (_cycleLock)
+        {
+            HandleShortcutCore(mapping, key, reverse, sequence);
+        }
+    }
+
+    private void HandleShortcutCore(ShortcutMapping mapping, string key, bool reverse, long sequence)
     {
         try
         {
@@ -180,28 +199,18 @@ public class KeyboardHookService : IDisposable
                 var targetWindow = windows[currentIndex];
                 BringWindowToFront(targetWindow.WindowHandle);
 
-                // Show popup with window list (non-blocking, async)
-                Task.Run(() =>
+                // Show or update the window list on the UI thread (non-blocking)
+                var windowTitles = windows.Select(w => w.Title).ToList();
+                var selected = currentIndex;
+                _uiThread.BeginInvoke(() =>
                 {
                     try
                     {
-                        var windowTitles = windows.Select(w => w.Title).ToList();
-
-                        // Dismiss existing popup if any
-                        if (_activePopup != null)
-                        {
-                            _activePopup.UpdateSelection(windowTitles, currentIndex);
-                        }
-                        else
-                        {
-                            // Create and show popup on UI thread
-                            _activePopup = new CyclePopup(windowTitles, currentIndex);
-                            _activePopup.ShowPopup();
-                        }
+                        _popups.Show(sequence, windowTitles, selected);
                     }
                     catch (Exception popupEx)
                     {
-                        // Log popup errors but don't interrupt cycling - popup is non-critical UI feedback
+                        // Popup is non-critical feedback; cycling has already happened.
                         Log.Warn("Failed to display cycle popup", popupEx);
                     }
                 });

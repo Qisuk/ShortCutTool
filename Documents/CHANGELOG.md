@@ -10,6 +10,8 @@ All notable changes to ShortCutTool will be documented in this file.
 ### Fixed
 - **Shortcut Manager buttons cut off on high-DPI displays.** The window and the Add/Edit dialog now scale with the display, the buttons size to their text, and Save & Restart and Close sit next to Add / Edit / Remove.
 - **Number keys (0-9) never triggered shortcuts**, although the configuration accepted them. Top-row and numpad digits now work.
+- **Cycle popup errors ("Cannot access a disposed object") and popups that could stay on screen.** The popup was created on a background thread and shared between threads without locking; it is now created, updated and closed only on the UI thread, a closed popup is never reused, a request that arrives after the keys are released is ignored, and the list is rebuilt if a window opens or closes mid-cycle. Cycle steps from key auto-repeat no longer race each other.
+- **Running another copy took over the "Start with Windows" entry.** The entry is now only repointed when the program it points to no longer exists.
 
 ### Changed
 - The Shortcut Manager's "Meh" and "Hyper Reverse" columns are now "Forward" and "Reverse", since they also apply to the held key.

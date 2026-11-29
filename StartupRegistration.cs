@@ -34,18 +34,31 @@ public static class StartupRegistration
     }
 
     /// <summary>
-    /// If the entry exists but points somewhere else (the app was moved or reinstalled
-    /// to a new folder), repoint it at the running executable.
+    /// If the entry points at an executable that no longer exists (the app was moved or
+    /// reinstalled to a new folder), repoint it at the running executable. An entry that
+    /// points at another copy that still exists is left alone, so running a portable or
+    /// development build doesn't take over the installed app's startup entry.
     /// </summary>
     public static void RefreshPathIfEnabled()
     {
         using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true);
-        if (key?.GetValue(ValueName) is string current &&
-            !string.Equals(current, Command, StringComparison.OrdinalIgnoreCase))
+        if (key?.GetValue(ValueName) is string current && ShouldRepoint(current, Command, File.Exists))
         {
             key.SetValue(ValueName, Command);
-            Log.Info($"Updated startup entry from {current} to {Command}");
+            Log.Info($"Updated startup entry from {current} to {Command} (the old target no longer exists)");
         }
+    }
+
+    /// <summary>
+    /// Decides whether a Run entry should be repointed at <paramref name="currentCommand"/>.
+    /// </summary>
+    internal static bool ShouldRepoint(string registeredCommand, string currentCommand, Func<string, bool> fileExists)
+    {
+        if (string.Equals(registeredCommand, currentCommand, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var registeredExe = registeredCommand.Trim().Trim('"');
+        return registeredExe.Length == 0 || !fileExists(registeredExe);
     }
 
     private static string Command => $"\"{Environment.ProcessPath}\"";

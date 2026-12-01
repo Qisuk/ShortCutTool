@@ -4,6 +4,8 @@ All notable changes to ShortCutTool will be documented in this file.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-01
+
 ### Added
 - **Hold Escape or Caps Lock as the modifier** for keyboards without a Meh key. Choose it under **Also trigger with** in the Shortcut Manager (`holdTrigger` in `shortcuts.json`). Hold the key and press a shortcut key to launch or cycle forward; add Shift to cycle backward. Tapped on its own the key still works (sent on release). Meh and Hyper keep working.
 

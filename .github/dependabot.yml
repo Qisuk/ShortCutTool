@@ -1,10 +1,14 @@
 version: 2
 updates:
-  # Updates the SDK pinned in global.json
+  # Updates the SDK pinned in global.json. Stays on the .NET 10 (LTS) SDK line:
+  # moving to a new major SDK is a deliberate change (install it locally first).
   - package-ecosystem: "dotnet-sdk"
     directory: "/"
     schedule:
       interval: "weekly"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "nuget"
     directory: "/"

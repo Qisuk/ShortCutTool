@@ -123,6 +123,11 @@ public class CyclePopup : Form, ICyclePopup
         return title.Substring(0, maxLength - 3) + "...";
     }
 
+    /// <summary>
+    /// The primary screen, or the screen at the origin if Windows reports none (e.g. no display attached).
+    /// </summary>
+    private static Screen MainScreen => Screen.PrimaryScreen ?? Screen.FromPoint(Point.Empty);
+
     private void PositionNearTray()
     {
         var taskbarEdge = GetTaskbarEdge();
@@ -139,8 +144,7 @@ public class CyclePopup : Form, ICyclePopup
         abd.cbSize = Marshal.SizeOf(abd);
         SHAppBarMessage(ABM_GETTASKBARPOS, ref abd);
 
-        var screen = Screen.PrimaryScreen;
-        var screenBounds = screen.Bounds;
+        var screenBounds = MainScreen.Bounds;
 
         // Determine taskbar edge based on its position
         if (abd.rc.bottom == screenBounds.Height && abd.rc.top > 0)
@@ -162,8 +166,7 @@ public class CyclePopup : Form, ICyclePopup
     /// <returns>The calculated point for the popup location</returns>
     private Point CalculatePosition(string taskbarEdge)
     {
-        var screen = Screen.PrimaryScreen;
-        var workingArea = screen.WorkingArea;
+        var workingArea = MainScreen.WorkingArea;
         const int MARGIN = 10;
 
         return taskbarEdge switch

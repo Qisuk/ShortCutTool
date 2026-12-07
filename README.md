@@ -40,11 +40,15 @@ Meh and Hyper keep working alongside it. Things to know:
 
 ### Installation
 
-#### Option 1: WinGet (pending review)
+#### Option 1: WinGet (recommended)
 ```powershell
 winget install Qisuk.ShortCutTool
 ```
-*Version 1.1.0 has been [submitted to the Windows Package Manager repository](https://github.com/microsoft/winget-pkgs/pull/449390) and is waiting for moderator approval. Until it's merged, use the installer below. WinGet installs the .NET 10 Desktop Runtime automatically.*
+WinGet installs the .NET 10 Desktop Runtime automatically if it's missing. To update later:
+```powershell
+winget upgrade Qisuk.ShortCutTool
+```
+New versions reach WinGet shortly after each GitHub release, once the Windows Package Manager repository has reviewed them; until then, the installer below always has the latest version.
 
 #### Option 2: Installer
 1. Download `ShortCutTool-<version>-win-x64-setup.exe` from the [latest release](https://github.com/Qisuk/ShortCutTool/releases/latest)

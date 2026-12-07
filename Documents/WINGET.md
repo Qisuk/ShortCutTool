@@ -17,7 +17,7 @@ If that happens, open your fork on GitHub and use **Sync fork → Update branch*
 
 ## First submission (one time)
 
-*Status: 1.1.0 submitted as [microsoft/winget-pkgs#449390](https://github.com/microsoft/winget-pkgs/pull/449390); validation passed, awaiting moderator review.*
+*Done: 1.1.0 was submitted on 2026-10-09 as [microsoft/winget-pkgs#449390](https://github.com/microsoft/winget-pkgs/pull/449390) and merged on 2026-12-07. 1.2.0 (released before acceptance) was submitted by hand with `wingetcreate update` as [microsoft/winget-pkgs#499272](https://github.com/microsoft/winget-pkgs/pull/499272). Kept below for reference, e.g. if the package ever has to be re-created.*
 
 The automated workflow can only update a package that already exists in winget-pkgs, so the first version is submitted by hand.
 
@@ -43,11 +43,13 @@ The automated workflow can only update a package that already exists in winget-p
    wingetcreate token --store            # paste a classic PAT with public_repo + workflow scopes
    wingetcreate submit .\artifacts\winget\manifests\q\Qisuk\ShortCutTool\1.1.0
    ```
-6. **Follow the PR** on microsoft/winget-pkgs. The validation pipeline installs the package in a clean VM and labels the PR; a moderator then reviews it. Answer any comments on the PR. New packages typically take a few days.
+6. **Follow the PR** on microsoft/winget-pkgs. The validation pipeline installs the package in a clean VM and labels the PR; a moderator then reviews it. Answer any comments on the PR, but don't ask for a review: moderators are volunteers working through a long queue. 1.1.0 waited 59 days; in late 2026 recently merged new packages had waited a median of about 8 weeks. Updates to an existing package are usually much quicker.
 
 Once it is merged, `winget install Qisuk.ShortCutTool` works for everyone (allow a few hours for the index to update).
 
 ## Later versions (automatic)
+
+*Status: `WINGET_AUTO_SUBMIT` was set to `true` on 2026-12-07. Before the next release, replace the `WINGET_TOKEN` secret: the current one dates from May 2026 and predates the `workflow` scope requirement.*
 
 After the first version is accepted, turn on the `winget` job in `.github/workflows/release.yml`:
 

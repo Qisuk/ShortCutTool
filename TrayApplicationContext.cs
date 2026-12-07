@@ -480,8 +480,8 @@ public class TrayApplicationContext : ApplicationContext
     private void EditShortcut(DataGridView dataGridView, BindingList<ShortcutDisplayModel> bindingList)
     {
         if (dataGridView.SelectedRows.Count == 0) return;
+        if (dataGridView.SelectedRows[0].DataBoundItem is not ShortcutDisplayModel selectedModel) return;
 
-        var selectedModel = (ShortcutDisplayModel)dataGridView.SelectedRows[0].DataBoundItem;
         var shortcutToEdit = _shortcuts.FirstOrDefault(s => s.Key == selectedModel.Key);
 
         if (shortcutToEdit != null)
@@ -774,8 +774,7 @@ public class TrayApplicationContext : ApplicationContext
     private void RemoveShortcut(DataGridView dataGridView, BindingList<ShortcutDisplayModel> bindingList)
     {
         if (dataGridView.SelectedRows.Count == 0) return;
-
-        var selectedModel = (ShortcutDisplayModel)dataGridView.SelectedRows[0].DataBoundItem;
+        if (dataGridView.SelectedRows[0].DataBoundItem is not ShortcutDisplayModel selectedModel) return;
 
         var result = MessageBox.Show(
             $"Remove shortcut for key '{selectedModel.Key}'?",
